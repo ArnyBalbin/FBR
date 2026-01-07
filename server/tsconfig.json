@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    /** * ESNext al tope para aprovechar características recientes de JS */
+    "target": "ESNext",
+
+    /**
+     * NodeNext → módulo nativo de Node ESM
+     * Permite import/export sin transpilar a CommonJS
+     */
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+
+    /** Permite importar JSON y otros módulos sin errores */
+    "resolveJsonModule": true,
+
+    /** Integración fuerte de tipos de Node (process, Buffer, etc) */
+    "types": ["node"],
+
+    /** Verificación estricta de tipos */
+    "strict": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+
+    /** Para generar mapas de origen y depurar más fácil */
+    "sourceMap": true,
+    "declaration": true,
+    "declarationMap": true,
+
+    /** Si compilas a dist: */
+    "outDir": "./dist",
+    "rootDir": "."
+  },
+
+  /** Especifica los archivos que quieres compilar */
+  "include": ["src/**/*", "prisma.config.ts"],
+  "exclude": ["node_modules", "dist"]
+}

@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// 1. USUARIOS Y AUTENTICACIÓN
+// ==========================================
+
+model Usuario {
+  id              Int           @id @default(autoincrement())
+  nombre          String
+  apellido        String?
+  email           String        @unique
+  password        String        // Hashed
+  telefono        String?
+  rol             Rol           @default(CLIENTE)
+  
+  // Relaciones
+  direcciones     Direccion[]
+  ordenes         Orden[]
+  carrito         Carrito?      // Relación 1 a 1 (Un usuario, un carrito activo)
+  reseñas         Reseña[]
+  listaDeseos     ListaDeseos[] // Favoritos
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+enum Rol {
+  CLIENTE
+  ADMIN
+  SOPORTE
+}
+
+// Direcciones de envío (Casa, Oficina, etc.)
+model Direccion {
+  id           Int      @id @default(autoincrement())
+  alias        String   // Ej: "Casa de Playa"
+  calle        String
+  numero       String
+  ciudad       String
+  estado       String   // Departamento/Región
+  codigoPostal String?
+  usuarioId    Int
+  usuario      Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  
+  ordenes      Orden[]  // Una dirección puede usarse en muchas órdenes pasadas
+}
+
+// ==========================================
+// 2. CATÁLOGO (PRODUCTOS, CATEGORÍAS, MARCAS)
+// ==========================================
+
+// Categorías recursivas (Árbol de categorías)
+model Categoria {
+  id          Int         @id @default(autoincrement())
+  nombre      String
+  slug        String      @unique // URL: /construccion/cementos
+  imagenUrl   String?     // Icono o foto de la categoría
+  descripcion String?
+  
+  // Lógica recursiva: Una categoría puede tener una categoría padre
+  padreId     Int?        
+  padre       Categoria?  @relation("CategoriaJerarquia", fields: [padreId], references: [id])
+  hijos       Categoria[] @relation("CategoriaJerarquia")
+
+  productos   Producto[]
+}
+
+model Marca {
+  id        Int        @id @default(autoincrement())
+  nombre    String     @unique
+  logoUrl   String?
+  productos Producto[]
+}
+
+model Producto {
+  id            Int      @id @default(autoincrement())
+  nombre        String
+  slug          String   @unique // URL: /taladro-percutor-bauker-700w
+  sku           String   @unique // Código único de inventario
+  descripcion   String   @db.Text
+  
+  // Precios
+  precioRegular Decimal  @db.Decimal(10, 2) // Precio tachado
+  precioOferta  Decimal? @db.Decimal(10, 2) // Precio real de venta (si es null, se usa el regular)
+  stock         Int      @default(0)
+  disponible    Boolean  @default(true)     // Para ocultar sin borrar
+  
+  // Relaciones Base
+  categoriaId   Int
+  categoria     Categoria @relation(fields: [categoriaId], references: [id])
+  marcaId       Int
+  marca         Marca     @relation(fields: [marcaId], references: [id])
+  
+  // Relaciones Ricas
+  imagenes      ImagenProducto[]
+  especific     Especificacion[] // Atributos: Color, Voltaje, Peso (Para filtros)
+  reseñas       Reseña[]
+  itemsCarrito  ItemCarrito[]
+  itemsOrden    ItemOrden[]
+  enDeseos      ListaDeseos[]
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Índices para búsquedas rápidas
+  @@index([nombre, descripcion])
+}
+
+model ImagenProducto {
+  id         Int      @id @default(autoincrement())
+  url        String
+  orden      Int      @default(0) // Para decidir cual sale primero (0 = Principal)
+  productoId Int
+  producto   Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+}
+
+// Tabla CLAVE para los filtros laterales tipo Sodimac
+model Especificacion {
+  id         Int      @id @default(autoincrement())
+  nombre     String   // Ej: "Voltaje", "Material", "Color"
+  valor      String   // Ej: "18V", "Madera", "Rojo"
+  productoId Int
+  producto   Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+
+  @@index([nombre, valor]) // Esto hace que los filtros sean rápidos
+}
+
+// ==========================================
+// 3. INTERACCIONES SOCIALES
+// ==========================================
+
+model Reseña {
+  id         Int      @id @default(autoincrement())
+  puntuacion Int      // 1 a 5
+  comentario String?  @db.Text
+  usuarioId  Int
+  usuario    Usuario  @relation(fields: [usuarioId], references: [id])
+  productoId Int
+  producto   Producto @relation(fields: [productoId], references: [id])
+  createdAt  DateTime @default(now())
+}
+
+model ListaDeseos {
+  id         Int      @id @default(autoincrement())
+  usuarioId  Int
+  usuario    Usuario  @relation(fields: [usuarioId], references: [id])
+  productoId Int
+  producto   Producto @relation(fields: [productoId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@unique([usuarioId, productoId]) // No puedes tener el mismo producto 2 veces en favoritos
+}
+
+// ==========================================
+// 4. TRANSACCIONAL (CARRITO Y ÓRDENES)
+// ==========================================
+
+// Carrito persistente en base de datos (Opcional si usan Zustand/LocalStorage, pero recomendado para pro)
+model Carrito {
+  id        Int           @id @default(autoincrement())
+  usuarioId Int           @unique
+  usuario   Usuario       @relation(fields: [usuarioId], references: [id])
+  items     ItemCarrito[]
+  updatedAt DateTime      @updatedAt
+}
+
+model ItemCarrito {
+  id         Int      @id @default(autoincrement())
+  carritoId  Int
+  carrito    Carrito  @relation(fields: [carritoId], references: [id], onDelete: Cascade)
+  productoId Int
+  producto   Producto @relation(fields: [productoId], references: [id])
+  cantidad   Int      @default(1)
+}
+
+model Orden {
+  id              Int         @id @default(autoincrement())
+  usuarioId       Int
+  usuario         Usuario     @relation(fields: [usuarioId], references: [id])
+  
+  // Datos congelados al momento de la compra
+  direccionEnvioId Int?       // Puede ser null si es "Retiro en Tienda"
+  direccion       Direccion?  @relation(fields: [direccionEnvioId], references: [id])
+  
+  total           Decimal     @db.Decimal(10, 2)
+  estado          EstadoOrden @default(PENDIENTE)
+  metodoPago      String      // "Tarjeta", "Yape", "Efectivo"
+  transaccionId   String?     // ID de Stripe/MercadoPago
+
+  items           ItemOrden[]
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+model ItemOrden {
+  id         Int      @id @default(autoincrement())
+  ordenId    Int
+  orden      Orden    @relation(fields: [ordenId], references: [id])
+  productoId Int
+  producto   Producto @relation(fields: [productoId], references: [id])
+  
+  // Guardamos estos datos porque el producto puede cambiar de precio o nombre en el futuro
+  nombreProducto String 
+  cantidad       Int
+  precioUnitario Decimal  @db.Decimal(10, 2) 
+}
+
+enum EstadoOrden {
+  PENDIENTE
+  PAGADO
+  ENVIADO
+  ENTREGADO
+  CANCELADO
+}
